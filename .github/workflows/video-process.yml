@@ -1,32 +1,82 @@
-        - name: Install FFmpeg
-          run: |
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
 
-        - name: Download source video and official logo
-          env:
-            VIDEO_FILE_ID: ${{ inputs.video_file_id }}
-            LOGO_FILE_ID: 1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO
-          run: |
-            set -e
+name: DhebaWorld Video Processor
 
-            download_drive() {
-              FILE_ID="$1"
-              OUTPUT="$2"
+on:
+  workflow_dispatch:
+    inputs:
+      video_file_id:
+        description: "Google Drive video file ID"
+        required: true
+        type: string
+        default: "1L5ST8mop-h1NG0lfS2KdDWoQ7KQrBSgd"
 
-              curl -L --fail --retry 3 \
-                -A "Mozilla/5.0" \
-                "https://drive.usercontent.google.com/download?id=${FILE_ID}&export=download&confirm=t" \
-                -o "$OUTPUT"
+permissions:
+  contents: read
 
-              test -s "$OUTPUT"
-            }
+jobs:
+  process-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
-            download_drive "$VIDEO_FILE_ID" input_video.mp4
-            download_drive "$LOGO_FILE_ID" dhebaworld_logo.png
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-            file input_video.mp4
-            file dhebaworld_logo.png
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
 
-            file input_video.mp4 | grep -Eiq 'ISO Media|MP4'
-            file dhebaworld_logo.png | grep -Eiq 'PNG image'
+      - name: Download source video and official logo
+        env:
+          VIDEO_FILE_ID: ${{ inputs.video_file_id }}
+          LOGO_FILE_ID: 1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO
+        run: |
+          set -e
+
+          download_drive() {
+            FILE_ID="$1"
+            OUTPUT="$2"
+
+            curl -L --fail --retry 3 \
+              -A "Mozilla/5.0" \
+              "https://drive.usercontent.google.com/download?id=${FILE_ID}&export=download&confirm=t" \
+              -o "$OUTPUT"
+
+            test -s "$OUTPUT"
+          }
+
+          download_drive "$VIDEO_FILE_ID" input_video.mp4
+          download_drive "$LOGO_FILE_ID" dhebaworld_logo.png
+
+          file input_video.mp4
+          file dhebaworld_logo.png
+
+          file input_video.mp4 | grep -Eiq 'ISO Media|MP4'
+          file dhebaworld_logo.png | grep -Eiq 'PNG image'
+
+      - name: Process video and add logo
+        run: |
+          set -e
+
+          python3 video_processor.py \
+            --input input_video.mp4 \
+            --logo dhebaworld_logo.png \
+            --output dhebaworld_processed.mp4
+
+          test -s dhebaworld_processed.mp4
+
+          echo "Original video duration:"
+          ffprobe -v error -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 input_video.mp4
+
+          echo "Processed video duration:"
+          ffprobe -v error -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 dhebaworld_processed.mp4
+
+      - name: Save processed video as test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhebaworld-processed-test-video
+          path: dhebaworld_processed.mp4
+          retention-days: 3
