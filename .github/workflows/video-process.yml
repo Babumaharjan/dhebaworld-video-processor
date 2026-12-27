@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      name: Install Python libraries
+     - name: Install Python libraries
         run: |
           python3 -m pip install --user \
             google-api-python-client \
