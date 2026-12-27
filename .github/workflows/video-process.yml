@@ -27,113 +27,97 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: Download source video and official logo
+      - name: Diagnose Google Drive and download files
         env:
           VIDEO_FILE_ID: ${{ inputs.video_file_id }}
           LOGO_FILE_ID: 1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO
         run: |
           set -e
-          python3 -m pip install requests
+          python3 -m pip install requests beautifulsoup4
 
           python3 - <<'PY'
           import os
           import re
           import requests
+          from bs4 import BeautifulSoup
+
+          def diagnose_html(response, label):
+              html = response.text[:500000]
+              soup = BeautifulSoup(html, "html.parser")
+
+              print(f"\n--- {label} DIAGNOSTIC ---")
+              print("HTTP status:", response.status_code)
+              print("Content-Type:", response.headers.get("Content-Type"))
+              print("Final URL:", response.url)
+              print("Page title:", soup.title.get_text(" ", strip=True) if soup.title else "No title")
+
+              for tag in soup(["script", "style", "svg", "noscript"]):
+                  tag.decompose()
+
+              text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
+              print("Page message:", text[:1200] or "No readable message")
+              print("--- END DIAGNOSTIC ---\n")
 
           def download_drive(file_id, output):
               session = requests.Session()
-
-              url = "https://drive.google.com/uc"
-              params = {
-                  "export": "download",
-                  "id": file_id
+              headers = {
+                  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
               }
 
-              response = session.get(
-                  url,
-                  params=params,
-                  stream=True,
-                  timeout=120
-              )
-
-              content_type = response.headers.get("Content-Type", "")
-
-              if "text/html" in content_type:
-                  html = response.text
-
-                  match = re.search(
-                      r'name="confirm"\s+value="([^"]+)"',
-                      html
-                  )
-
-                  if not match:
-                      match = re.search(
-                          r'confirm=([0-9A-Za-z_-]+)',
-                          html
-                      )
-
-                  token = match.group(1) if match else None
-
-                  if not token:
-                      for cookie_name, cookie_value in session.cookies.items():
-                          if cookie_name.startswith("download_warning"):
-                              token = cookie_value
-                              break
-
-                  if not token:
-                      raise Exception(
-                          "Google Drive confirmation token not found. "
-                          "Drive returned an HTML page instead of the file."
-                      )
-
-                  response.close()
-
-                  response = session.get(
+              urls = [
+                  (
+                      "https://drive.google.com/uc",
+                      {"export": "download", "id": file_id}
+                  ),
+                  (
                       "https://drive.usercontent.google.com/download",
-                      params={
-                          "id": file_id,
-                          "export": "download",
-                          "confirm": token
-                      },
-                      stream=True,
+                      {"export": "download", "id": file_id, "confirm": "t"}
+                  )
+              ]
+
+              for url, params in urls:
+                  response = session.get(
+                      url,
+                      params=params,
+                      headers=headers,
                       timeout=120
                   )
 
-              response.raise_for_status()
+                  content_type = response.headers.get("Content-Type", "")
 
-              with open(output, "wb") as file:
-                  for chunk in response.iter_content(1024 * 1024):
-                      if chunk:
-                          file.write(chunk)
+                  if "text/html" in content_type or "text/html" in response.text[:100].lower():
+                      diagnose_html(response, output)
+                      response.close()
+                      continue
 
-              response.close()
+                  response.raise_for_status()
 
-              with open(output, "rb") as file:
-                  header = file.read(32)
+                  with open(output, "wb") as f:
+                      for chunk in response.iter_content(1024 * 1024):
+                          if chunk:
+                              f.write(chunk)
 
-              if output.endswith(".mp4"):
-                  if b"ftyp" not in header[:16]:
-                      raise Exception(
-                          "Downloaded video is not a valid MP4 file."
-                      )
+                  response.close()
 
-              if output.endswith(".png"):
-                  if not header.startswith(b"\x89PNG\r\n\x1a\n"):
-                      raise Exception(
-                          "Downloaded logo is not a valid PNG file."
-                      )
+                  with open(output, "rb") as f:
+                      header = f.read(32)
 
-              print(f"Download and validation successful: {output}")
+                  if output.endswith(".mp4") and b"ftyp" not in header[:16]:
+                      raise Exception("Downloaded file is not a valid MP4.")
 
-          download_drive(
-              os.environ["VIDEO_FILE_ID"],
-              "input_video.mp4"
-          )
+                  if output.endswith(".png") and not header.startswith(b"\x89PNG\r\n\x1a\n"):
+                      raise Exception("Downloaded file is not a valid PNG.")
 
-          download_drive(
-              os.environ["LOGO_FILE_ID"],
-              "dhebaworld_logo.png"
-          )
+                  print(f"SUCCESS: {output}")
+                  return
+
+              raise Exception(
+                  f"Google Drive returned HTML instead of {output}. "
+                  "Read the diagnostic messages above."
+              )
+
+          download_drive(os.environ["VIDEO_FILE_ID"], "input_video.mp4")
+          download_drive(os.environ["LOGO_FILE_ID"], "dhebaworld_logo.png")
           PY
 
           file input_video.mp4
