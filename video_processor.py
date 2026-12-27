@@ -1,31 +1,55 @@
 
-name: DhebaWorld Video Processor
+import argparse
+import os
+import subprocess
+import sys
 
-on:
-  workflow_dispatch:
 
-permissions:
-  contents: read
+def process_video(input_video, logo_file, output_video):
+    for file_path in (input_video, logo_file):
+        if not os.path.isfile(file_path):
+            raise FileNotFoundError(f"File not found: {file_path}")
 
-jobs:
-  process-video:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    command = [
+        "ffmpeg",
+        "-y",
+        "-i", input_video,
+        "-loop", "1",
+        "-i", logo_file,
+        "-filter_complex",
+        (
+            "[1:v][0:v]"
+            "scale2ref=w='min(240,max(60,main_w*0.08))':h=-1"
+            "[logo][base];"
+            "[base][logo]"
+            "overlay=x=W-w-24:y=24:eof_action=repeat"
+            "[out]"
+        ),
+        "-map", "[out]",
+        "-map", "0:a?",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-crf", "20",
+        "-c:a", "copy",
+        "-shortest",
+        "-movflags", "+faststart",
+        output_video
+    ]
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    subprocess.run(command, check=True)
+    print(f"SUCCESS: {output_video}")
 
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
 
-      - name: Check Python
-        run: python3 --version
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--logo", required=True)
+    parser.add_argument("--output", required=True)
 
-      - name: Check FFmpeg
-        run: ffmpeg -version
+    args = parser.parse_args()
 
-      - name: Check video processor
-        run: python3 video_processor.py --help
+    try:
+        process_video(args.input, args.logo, args.output)
+    except Exception as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        sys.exit(1)
