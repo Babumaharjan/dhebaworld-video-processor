@@ -33,14 +33,14 @@ jobs:
           VIDEO_FILE_ID: ${{ inputs.video_file_id }}
         run: |
           set -e
-          gdown --id "$VIDEO_FILE_ID" --output input_video.mp4
+          gdown "$VIDEO_FILE_ID" -O input_video.mp4
           test -s input_video.mp4
           file input_video.mp4
 
       - name: Download official DhebaWorld logo
         run: |
           set -e
-          gdown --id "1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO" --output dhebaworld_logo.png
+         gdown "https://drive.google.com/uc?id=1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO" -O dhebaworld_logo.png
           test -s dhebaworld_logo.png
           file dhebaworld_logo.png
 
