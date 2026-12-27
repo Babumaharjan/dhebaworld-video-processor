@@ -1,29 +1,46 @@
-
 import argparse
 import os
 import subprocess
 import sys
+from PIL import Image
+
+
+def trim_logo(logo_file):
+    image = Image.open(logo_file).convert("RGBA")
+
+    alpha = image.getchannel("A")
+    bounds = alpha.getbbox()
+
+    if bounds:
+        image = image.crop(bounds)
+
+    trimmed_file = "dhebaworld_logo_trimmed.png"
+    image.save(trimmed_file)
+
+    print(f"Logo visible ratio: {image.width}:{image.height}")
+
+    return trimmed_file
 
 
 def process_video(input_video, logo_file, output_video):
-    for file_path in (input_video, logo_file):
-        if not os.path.isfile(file_path):
-            raise FileNotFoundError(f"File not found: {file_path}")
+    for path in (input_video, logo_file):
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+
+    trimmed_logo = trim_logo(logo_file)
 
     command = [
-        "ffmpeg",
-        "-y",
+        "ffmpeg", "-y",
         "-i", input_video,
         "-loop", "1",
-        "-i", logo_file,
+        "-i", trimmed_logo,
         "-filter_complex",
         (
             "[1:v][0:v]"
             "scale2ref=w='min(240,max(60,main_w*0.08))':h=-1"
             "[logo][base];"
             "[base][logo]"
-            "overlay=x=W-w-24:y=24:eof_action=repeat"
-            "[out]"
+            "overlay=x=W-w-24:y=24:eof_action=repeat[out]"
         ),
         "-map", "[out]",
         "-map", "0:a?",
