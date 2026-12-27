@@ -3,15 +3,6 @@ name: DhebaWorld Video Processor
 
 on:
   workflow_dispatch:
-    inputs:
-      video_url:
-        description: "Google Drive original video URL"
-        required: true
-        type: string
-      output_name:
-        description: "Processed video filename"
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -30,11 +21,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
+      - name: Check Python
+        run: python3 --version
+
       - name: Check FFmpeg
         run: ffmpeg -version
 
-      - name: Show workflow inputs
-        run: |
-          echo "Video processing workflow started."
-          echo "Output filename: ${{ inputs.output_name }}"
-          echo "Video URL received."
+      - name: Check video processor
+        run: python3 video_processor.py --help
