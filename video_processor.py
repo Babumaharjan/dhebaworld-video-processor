@@ -38,7 +38,7 @@ def process_video(input_video, logo_file, output_video):
         (
             "[1:v]setsar=1[logo_input];"
             "[logo_input][0:v]"
-            "scale2ref=w='min(240,max(60,main_w*0.08))':h=-1"
+            "scale2ref=w='min(240,max(60,main_w*0.08))':h='ow/dar'"
             "[logo][base];"
             "[logo]setsar=1[logo_fixed];"
             "[base][logo_fixed]"
