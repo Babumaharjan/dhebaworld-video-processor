@@ -1,33 +1,8 @@
+
 import argparse
 import os
 import subprocess
 import sys
-from PIL import Image
-
-
-def trim_logo(logo_file):
-    original = Image.open(logo_file).convert("RGBA")
-    alpha = original.getchannel("A")
-    bounds = alpha.getbbox()
-
-    print("=== LOGO DIAGNOSTICS ===")
-    print(f"Original image size: {original.width}x{original.height}")
-    print(f"Original image ratio: {original.width / original.height:.4f}")
-    print(f"Alpha bounding box: {bounds}")
-
-    if not bounds:
-        raise ValueError("Logo has no visible pixels.")
-
-    image = original.crop(bounds)
-
-    print(f"Visible artwork size: {image.width}x{image.height}")
-    print(f"Visible artwork ratio: {image.width / image.height:.4f}")
-    print(f"Transparent pixels: {sum(1 for a in alpha.getdata() if a == 0)}")
-    print("========================")
-
-    trimmed_file = "dhebaworld_logo_trimmed.png"
-    image.save(trimmed_file)
-    return trimmed_file
 
 
 def process_video(input_video, logo_file, output_video):
@@ -35,19 +10,18 @@ def process_video(input_video, logo_file, output_video):
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
 
-    trimmed_logo = trim_logo(logo_file)
-
     command = [
         "ffmpeg", "-y",
         "-i", input_video,
         "-loop", "1",
-        "-i", trimmed_logo,
+        "-i", logo_file,
         "-filter_complex",
         (
             "[1:v][0:v]"
             "scale2ref=w='min(240,max(60,main_w*0.08))':h=-1"
             "[logo][base];"
-            "[base][logo]"
+            "[logo]setsar=1[logo_fixed];"
+            "[base][logo_fixed]"
             "overlay=x=W-w-24:y=24:eof_action=repeat[out]"
         ),
         "-map", "[out]",
