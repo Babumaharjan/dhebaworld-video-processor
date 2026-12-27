@@ -40,7 +40,7 @@ jobs:
       - name: Download official DhebaWorld logo
         run: |
           set -e
-         gdown "https://drive.google.com/uc?id=1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO" -O dhebaworld_logo.png
+          gdown "https://drive.google.com/uc?id=1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO" -O dhebaworld_logo.png
           test -s dhebaworld_logo.png
           file dhebaworld_logo.png
 
