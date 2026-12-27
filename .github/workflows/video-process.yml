@@ -3,6 +3,12 @@ name: DhebaWorld Video Processor
 
 on:
   workflow_dispatch:
+    inputs:
+      video_file_id:
+        description: "Google Drive video file ID"
+        required: true
+        type: string
+        default: "1L5ST8mop-h1NG0lfS2KdDWoQ7KQrBSgd"
 
 permissions:
   contents: read
@@ -16,16 +22,49 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install FFmpeg
+      - name: Install FFmpeg and Google Drive downloader
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+          python3 -m pip install --user gdown
 
-      - name: Check Python
-        run: python3 --version
+      - name: Download source video from Google Drive
+        env:
+          VIDEO_FILE_ID: ${{ inputs.video_file_id }}
+        run: |
+          set -e
+          gdown --id "$VIDEO_FILE_ID" --output input_video.mp4
+          test -s input_video.mp4
+          file input_video.mp4
 
-      - name: Check FFmpeg
-        run: ffmpeg -version
+      - name: Download official DhebaWorld logo
+        run: |
+          set -e
+          gdown --id "1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO" --output dhebaworld_logo.png
+          test -s dhebaworld_logo.png
+          file dhebaworld_logo.png
 
-      - name: Check video processor
-        run: python3 video_processor.py --help
+      - name: Process video and add logo
+        run: |
+          set -e
+          python3 video_processor.py \
+            --input input_video.mp4 \
+            --logo dhebaworld_logo.png \
+            --output dhebaworld_processed.mp4
+
+          test -s dhebaworld_processed.mp4
+
+          echo "Original video duration:"
+          ffprobe -v error -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 input_video.mp4
+
+          echo "Processed video duration:"
+          ffprobe -v error -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 dhebaworld_processed.mp4
+
+      - name: Save processed video as test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhebaworld-processed-test-video
+          path: dhebaworld_processed.mp4
+          retention-days: 3
