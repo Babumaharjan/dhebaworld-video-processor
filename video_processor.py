@@ -40,7 +40,7 @@ def process_video(input_video, logo_file, output_video):
             "[logo_input][0:v]"
             "scale2ref=w='min(240,max(60,main_w*0.08))':h=-1"
             "[logo][base];"
-            "[logo]scale=w=iw:h=ih*0.95,setsar=1[logo_fixed];"
+            "[logo]setsar=1[logo_fixed];"
             "[base][logo_fixed]"
             "overlay=x=W-w-24:y=24:eof_action=repeat[out]"
         ),
