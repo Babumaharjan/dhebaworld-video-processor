@@ -6,19 +6,27 @@ from PIL import Image
 
 
 def trim_logo(logo_file):
-    image = Image.open(logo_file).convert("RGBA")
-
-    alpha = image.getchannel("A")
+    original = Image.open(logo_file).convert("RGBA")
+    alpha = original.getchannel("A")
     bounds = alpha.getbbox()
 
-    if bounds:
-        image = image.crop(bounds)
+    print("=== LOGO DIAGNOSTICS ===")
+    print(f"Original image size: {original.width}x{original.height}")
+    print(f"Original image ratio: {original.width / original.height:.4f}")
+    print(f"Alpha bounding box: {bounds}")
+
+    if not bounds:
+        raise ValueError("Logo has no visible pixels.")
+
+    image = original.crop(bounds)
+
+    print(f"Visible artwork size: {image.width}x{image.height}")
+    print(f"Visible artwork ratio: {image.width / image.height:.4f}")
+    print(f"Transparent pixels: {sum(1 for a in alpha.getdata() if a == 0)}")
+    print("========================")
 
     trimmed_file = "dhebaworld_logo_trimmed.png"
     image.save(trimmed_file)
-
-    print(f"Logo visible ratio: {image.width}:{image.height}")
-
     return trimmed_file
 
 
