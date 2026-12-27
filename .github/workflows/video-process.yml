@@ -27,97 +27,92 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: Diagnose Google Drive and download files
+      - name: Install Google Drive API libraries
+        run: |
+          python3 -m pip install --user \
+            google-api-python-client \
+            google-auth
+
+      - name: Download video and logo from Google Drive
         env:
           VIDEO_FILE_ID: ${{ inputs.video_file_id }}
           LOGO_FILE_ID: 1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           set -e
-          python3 -m pip install requests beautifulsoup4
 
           python3 - <<'PY'
           import os
-          import re
-          import requests
-          from bs4 import BeautifulSoup
+          import json
+          import io
+          import sys
 
-          def diagnose_html(response, label):
-              html = response.text[:500000]
-              soup = BeautifulSoup(html, "html.parser")
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
 
-              print(f"\n--- {label} DIAGNOSTIC ---")
-              print("HTTP status:", response.status_code)
-              print("Content-Type:", response.headers.get("Content-Type"))
-              print("Final URL:", response.url)
-              print("Page title:", soup.title.get_text(" ", strip=True) if soup.title else "No title")
+          credentials_info = json.loads(
+              os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]
+          )
 
-              for tag in soup(["script", "style", "svg", "noscript"]):
-                  tag.decompose()
+          credentials = service_account.Credentials.from_service_account_info(
+              credentials_info,
+              scopes=["https://www.googleapis.com/auth/drive.readonly"]
+          )
 
-              text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
-              print("Page message:", text[:1200] or "No readable message")
-              print("--- END DIAGNOSTIC ---\n")
+          drive = build(
+              "drive",
+              "v3",
+              credentials=credentials,
+              cache_discovery=False
+          )
 
-          def download_drive(file_id, output):
-              session = requests.Session()
-              headers = {
-                  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
-              }
+          def download_file(file_id, output):
+              print(f"Downloading: {output}")
 
-              urls = [
-                  (
-                      "https://drive.google.com/uc",
-                      {"export": "download", "id": file_id}
-                  ),
-                  (
-                      "https://drive.usercontent.google.com/download",
-                      {"export": "download", "id": file_id, "confirm": "t"}
-                  )
-              ]
-
-              for url, params in urls:
-                  response = session.get(
-                      url,
-                      params=params,
-                      headers=headers,
-                      timeout=120
-                  )
-
-                  content_type = response.headers.get("Content-Type", "")
-
-                  if "text/html" in content_type or "text/html" in response.text[:100].lower():
-                      diagnose_html(response, output)
-                      response.close()
-                      continue
-
-                  response.raise_for_status()
-
-                  with open(output, "wb") as f:
-                      for chunk in response.iter_content(1024 * 1024):
-                          if chunk:
-                              f.write(chunk)
-
-                  response.close()
-
-                  with open(output, "rb") as f:
-                      header = f.read(32)
-
-                  if output.endswith(".mp4") and b"ftyp" not in header[:16]:
-                      raise Exception("Downloaded file is not a valid MP4.")
-
-                  if output.endswith(".png") and not header.startswith(b"\x89PNG\r\n\x1a\n"):
-                      raise Exception("Downloaded file is not a valid PNG.")
-
-                  print(f"SUCCESS: {output}")
-                  return
-
-              raise Exception(
-                  f"Google Drive returned HTML instead of {output}. "
-                  "Read the diagnostic messages above."
+              request = drive.files().get_media(
+                  fileId=file_id,
+                  supportsAllDrives=True
               )
 
-          download_drive(os.environ["VIDEO_FILE_ID"], "input_video.mp4")
-          download_drive(os.environ["LOGO_FILE_ID"], "dhebaworld_logo.png")
+              with io.FileIO(output, "wb") as file_handle:
+                  downloader = MediaIoBaseDownload(
+                      file_handle,
+                      request,
+                      chunksize=5 * 1024 * 1024
+                  )
+
+                  done = False
+                  while not done:
+                      status, done = downloader.next_chunk()
+                      if status:
+                          print(
+                              f"Progress: {int(status.progress() * 100)}%"
+                          )
+
+              with open(output, "rb") as f:
+                  header = f.read(32)
+
+              if output.endswith(".mp4") and b"ftyp" not in header[:16]:
+                  raise Exception("Downloaded video is not a valid MP4.")
+
+              if output.endswith(".png") and not header.startswith(
+                  b"\x89PNG\r\n\x1a\n"
+              ):
+                  raise Exception("Downloaded logo is not a valid PNG.")
+
+              print(f"SUCCESS: {output}")
+              print(f"File size: {os.path.getsize(output)} bytes")
+
+          download_file(
+              os.environ["VIDEO_FILE_ID"],
+              "input_video.mp4"
+          )
+
+          download_file(
+              os.environ["LOGO_FILE_ID"],
+              "dhebaworld_logo.png"
+          )
           PY
 
           file input_video.mp4
