@@ -33,27 +33,111 @@ jobs:
           LOGO_FILE_ID: 1AA5x-QJ-wXXCEsUIKUgJCaHimNTikmIO
         run: |
           set -e
+          python3 -m pip install requests
 
-          download_drive() {
-            FILE_ID="$1"
-            OUTPUT="$2"
+          python3 - <<'PY'
+          import os
+          import re
+          import requests
 
-            curl -L --fail --retry 3 \
-              -A "Mozilla/5.0" \
-              "https://drive.usercontent.google.com/download?id=${FILE_ID}&export=download&confirm=t" \
-              -o "$OUTPUT"
+          def download_drive(file_id, output):
+              session = requests.Session()
 
-            test -s "$OUTPUT"
-          }
+              url = "https://drive.google.com/uc"
+              params = {
+                  "export": "download",
+                  "id": file_id
+              }
 
-          download_drive "$VIDEO_FILE_ID" input_video.mp4
-          download_drive "$LOGO_FILE_ID" dhebaworld_logo.png
+              response = session.get(
+                  url,
+                  params=params,
+                  stream=True,
+                  timeout=120
+              )
+
+              content_type = response.headers.get("Content-Type", "")
+
+              if "text/html" in content_type:
+                  html = response.text
+
+                  match = re.search(
+                      r'name="confirm"\s+value="([^"]+)"',
+                      html
+                  )
+
+                  if not match:
+                      match = re.search(
+                          r'confirm=([0-9A-Za-z_-]+)',
+                          html
+                      )
+
+                  token = match.group(1) if match else None
+
+                  if not token:
+                      for cookie_name, cookie_value in session.cookies.items():
+                          if cookie_name.startswith("download_warning"):
+                              token = cookie_value
+                              break
+
+                  if not token:
+                      raise Exception(
+                          "Google Drive confirmation token not found. "
+                          "Drive returned an HTML page instead of the file."
+                      )
+
+                  response.close()
+
+                  response = session.get(
+                      "https://drive.usercontent.google.com/download",
+                      params={
+                          "id": file_id,
+                          "export": "download",
+                          "confirm": token
+                      },
+                      stream=True,
+                      timeout=120
+                  )
+
+              response.raise_for_status()
+
+              with open(output, "wb") as file:
+                  for chunk in response.iter_content(1024 * 1024):
+                      if chunk:
+                          file.write(chunk)
+
+              response.close()
+
+              with open(output, "rb") as file:
+                  header = file.read(32)
+
+              if output.endswith(".mp4"):
+                  if b"ftyp" not in header[:16]:
+                      raise Exception(
+                          "Downloaded video is not a valid MP4 file."
+                      )
+
+              if output.endswith(".png"):
+                  if not header.startswith(b"\x89PNG\r\n\x1a\n"):
+                      raise Exception(
+                          "Downloaded logo is not a valid PNG file."
+                      )
+
+              print(f"Download and validation successful: {output}")
+
+          download_drive(
+              os.environ["VIDEO_FILE_ID"],
+              "input_video.mp4"
+          )
+
+          download_drive(
+              os.environ["LOGO_FILE_ID"],
+              "dhebaworld_logo.png"
+          )
+          PY
 
           file input_video.mp4
           file dhebaworld_logo.png
-
-          file input_video.mp4 | grep -Eiq 'ISO Media|MP4'
-          file dhebaworld_logo.png | grep -Eiq 'PNG image'
 
       - name: Process video and add logo
         run: |
