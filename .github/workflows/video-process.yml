@@ -33,6 +33,7 @@ jobs:
             google-api-python-client \
             google-auth \
             Pillow
+
       - name: Download video and logo from Google Drive
         env:
           VIDEO_FILE_ID: ${{ inputs.video_file_id }}
@@ -45,7 +46,6 @@ jobs:
           import os
           import json
           import io
-          import sys
 
           from google.oauth2 import service_account
           from googleapiclient.discovery import build
@@ -136,6 +136,61 @@ jobs:
           echo "Processed video duration:"
           ffprobe -v error -show_entries format=duration \
             -of default=noprint_wrappers=1:nokey=1 dhebaworld_processed.mp4
+
+      - name: Upload processed video to Google Drive
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          VIDEO_FOLDER_ID: 116tc0GZWu5bcGjNARPKJV9-CsPoUWs9T
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaFileUpload
+
+          credentials_info = json.loads(
+              os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]
+          )
+
+          credentials = service_account.Credentials.from_service_account_info(
+              credentials_info,
+              scopes=["https://www.googleapis.com/auth/drive"]
+          )
+
+          drive = build(
+              "drive",
+              "v3",
+              credentials=credentials,
+              cache_discovery=False
+          )
+
+          file_name = (
+              f"DhebaWorld_Processed_{os.environ['GITHUB_RUN_ID']}.mp4"
+          )
+
+          media = MediaFileUpload(
+              "dhebaworld_processed.mp4",
+              mimetype="video/mp4",
+              resumable=True
+          )
+
+          result = drive.files().create(
+              body={
+                  "name": file_name,
+                  "parents": [os.environ["VIDEO_FOLDER_ID"]]
+              },
+              media_body=media,
+              fields="id,name,webViewLink",
+              supportsAllDrives=True
+          ).execute()
+
+          print("UPLOAD SUCCESS")
+          print("File:", result["name"])
+          print("Drive Link:", result.get("webViewLink", ""))
+          PY
 
       - name: Save processed video as test artifact
         uses: actions/upload-artifact@v4
