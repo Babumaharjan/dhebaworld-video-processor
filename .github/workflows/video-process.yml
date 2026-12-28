@@ -32,6 +32,7 @@ jobs:
           python3 -m pip install --user \
             google-api-python-client \
             google-auth \
+            google-auth-oauthlib \
             Pillow
 
       - name: Download video and logo from Google Drive
@@ -139,26 +140,37 @@ jobs:
 
       - name: Upload processed video to Google Drive
         env:
-          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_DRIVE_TOKEN_JSON: ${{ secrets.GOOGLE_DRIVE_TOKEN_JSON }}
           VIDEO_FOLDER_ID: 116tc0GZWu5bcGjNARPKJV9-CsPoUWs9T
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
+          set -e
+
           python3 - <<'PY'
           import os
           import json
 
-          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+          from google.oauth2.credentials import Credentials
           from googleapiclient.discovery import build
           from googleapiclient.http import MediaFileUpload
 
-          credentials_info = json.loads(
-              os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"]
+          token_info = json.loads(
+              os.environ["GOOGLE_DRIVE_TOKEN_JSON"]
           )
 
-          credentials = service_account.Credentials.from_service_account_info(
-              credentials_info,
+          credentials = Credentials.from_authorized_user_info(
+              token_info,
               scopes=["https://www.googleapis.com/auth/drive"]
           )
+
+          if credentials.expired and credentials.refresh_token:
+              credentials.refresh(Request())
+
+          if not credentials.valid:
+              raise Exception(
+                  "Google OAuth credentials are invalid or expired."
+              )
 
           drive = build(
               "drive",
@@ -183,8 +195,7 @@ jobs:
                   "parents": [os.environ["VIDEO_FOLDER_ID"]]
               },
               media_body=media,
-              fields="id,name,webViewLink",
-              supportsAllDrives=True
+              fields="id,name,webViewLink"
           ).execute()
 
           print("UPLOAD SUCCESS")
